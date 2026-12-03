@@ -1,0 +1,426 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ぬりぬりバター</title>
+<meta name="robots" content="noindex,nofollow">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@500;800&display=swap" rel="stylesheet">
+<style>
+/* VOICE: 親子で遊ぶ台所のおもちゃ。明るく、やさしく
+   IDEA: キッチンのコンロ台をそのまま画面にする
+   PICTURE: 3Dのフライパンが画面の主役。バターが通った所が黄色く光る
+   COLOUR and TYPE: 白タイルの壁・木の天板・黒いコンロ・バターの黄色 / M PLUS Rounded 1c
+   LAYOUT: 上に版の名前と「塗れた%」、真ん中にフライパン、下に操作のヒントとやり直しボタン */
+:root{color-scheme:light dark;--bg:light-dark(#f6f1e8,#1b1712);--ink:#2a2118;--butter:#f7c948}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "M PLUS Rounded 1c",system-ui,sans-serif;overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none}
+#game{position:fixed;inset:0}
+#game canvas{display:block;width:100%;height:100%}
+.hud{position:fixed;left:0;right:0;top:0;display:flex;justify-content:space-between;align-items:flex-start;gap:12px;padding:14px 16px;pointer-events:none}
+.tag{font-size:13px;font-weight:800;background:#fff;color:var(--ink);padding:6px 12px;border-radius:999px;box-shadow:0 2px 0 rgba(0,0,0,.12)}
+.meter{text-align:right}
+.pct{font-size:clamp(34px,9vw,52px);font-weight:800;line-height:1.05;color:var(--ink);text-shadow:0 2px 0 #fff}
+.pct small{font-size:.45em;margin-left:2px}
+.lbl{font-size:13px;font-weight:800;color:var(--ink)}
+.bar{width:120px;height:8px;background:rgba(0,0,0,.12);border-radius:8px;margin-top:6px;margin-left:auto;overflow:hidden}
+.bar i{display:block;height:100%;width:0;background:var(--butter);border-radius:8px}
+.foot{position:fixed;left:0;right:0;bottom:0;display:flex;justify-content:space-between;align-items:center;gap:12px;padding:14px 16px max(14px,env(safe-area-inset-bottom))}
+.hint{white-space:nowrap;font-size:16px;font-weight:800;color:#fff;background:rgba(30,25,20,.72);padding:8px 14px;border-radius:999px}
+button{white-space:nowrap;font:inherit;font-weight:800;font-size:18px;min-height:52px;padding:0 24px;border:0;border-radius:999px;background:#fff;color:var(--ink);box-shadow:0 3px 0 rgba(0,0,0,.18);cursor:pointer}
+button:focus-visible{outline:3px solid var(--butter);outline-offset:2px}
+.win{position:fixed;inset:0;display:none;place-items:center;background:rgba(30,25,20,.45);padding:24px}
+.win.on{display:grid}
+.card{background:#fffaf0;color:var(--ink);border-radius:24px;padding:28px 28px 24px;text-align:center;max-width:320px;width:100%;box-shadow:0 12px 40px rgba(0,0,0,.25)}
+.card h2{margin:0 0 6px;font-size:32px;line-height:1.1}
+.card p{margin:0 0 18px;font-size:16px}
+.card button{background:var(--butter)}
+.left{display:grid;gap:6px;justify-items:start}
+.life-l{margin-top:4px;background:#fff;padding:0 8px;border-radius:6px}
+.bar.life{width:140px;height:12px;margin-left:0;background:rgba(255,255,255,.7)}
+.bar.life i{width:100%;background:#f3dc8a;transition:background .3s}
+.bar.life i.low{background:#e0703a}
+.btns{display:flex;gap:10px;flex-wrap:wrap;justify-content:flex-end}
+.foot{flex-wrap:wrap}
+.load{position:fixed;inset:0;display:grid;place-items:center;font-weight:800;color:var(--ink)}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<div class="load" id="load">じゅんびちゅう…</div>
+<div id="game"></div>
+<div class="hud">
+  <div class="left">
+    <div class="tag">ぬりぬりバター v4</div>
+    <div class="lbl life-l">バター</div>
+    <div class="bar life"><i id="life"></i></div>
+  </div>
+  <div class="meter">
+    <div class="lbl">ぬれた</div>
+    <div class="pct"><span id="pct">0</span><small>%</small></div>
+    <div class="bar"><i id="bar"></i></div>
+  </div>
+</div>
+<div class="foot">
+  <div class="hint" id="hint">ゆびで かたむけてね</div>
+  <div class="btns">
+    <button id="tiltBtn" type="button" hidden>かたむけて あそぶ</button>
+    <button id="reset" type="button">やりなおす</button>
+  </div>
+</div>
+<div class="win" id="win">
+  <div class="card">
+    <h2 id="endT">ぜんぶ ぬれた！</h2>
+    <p id="endP">じょうずに できたね！</p>
+    <button id="again" type="button">もういっかい</button>
+  </div>
+</div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+{
+// ===== ここの数字を変えると、ゲームの難しさが変わる =====
+const R = 3;              // フライパンの半径
+const MAX_TILT = 0.30;    // 最大の傾き（ラジアン）
+const GRAVITY = 6.5;      // バターの滑りやすさ（大きいほどよく滑る）
+const FRICTION = 1.8;     // 止まりやすさ（大きいほどすぐ止まる）
+const BOUNCE = 1.1;       // ふちで跳ね返る強さ（1で跳ね返らない）
+const BRUSH = 0.72;       // バターが塗る幅（大きいほど簡単）
+const BUTTER_HALF = 0.35; // バターの半分の大きさ
+const BUTTER_TIME = 60;   // バターがなくなるまでの秒数
+const CLEAR_AT = 95;      // 何％ぬれたらクリアか
+const TILT_DEG = 18;      // 端末を何度かたむけたら最大か（大きいほどゆっくり）
+// ======================================================
+
+const host = document.getElementById('game');
+const pctEl = document.getElementById('pct');
+const barEl = document.getElementById('bar');
+const winEl = document.getElementById('win');
+
+if (!window.THREE) {
+  document.getElementById('load').textContent = '3Dの部品を読み込めませんでした。通信状態を確かめて再読み込みしてください。';
+} else {
+  document.getElementById('load').remove();
+
+  const renderer = new THREE.WebGLRenderer({antialias:true});
+  renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  host.appendChild(renderer.domElement);
+
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color('#f3ede3');
+  const camera = new THREE.PerspectiveCamera(40, 1, 0.1, 100);
+
+  scene.add(new THREE.HemisphereLight(0xffffff, 0x8a6a4a, 0.55));
+  const sun = new THREE.DirectionalLight(0xffffff, 0.65);
+  sun.position.set(-4, 12, 6);
+  sun.castShadow = true;
+  sun.shadow.mapSize.set(1024, 1024);
+  Object.assign(sun.shadow.camera, {left:-6, right:6, top:6, bottom:-6, near:1, far:30});
+  scene.add(sun);
+
+  // 木の天板
+  const wood = document.createElement('canvas');
+  wood.width = wood.height = 256;
+  {
+    const g = wood.getContext('2d');
+    g.fillStyle = '#9a5c2c'; g.fillRect(0, 0, 256, 256);
+    for (let i = 0; i < 70; i++) {
+      g.strokeStyle = `rgba(${90 + Math.random()*40},${45 + Math.random()*20},20,${0.12 + Math.random()*0.18})`;
+      g.lineWidth = 1 + Math.random()*3;
+      const y = Math.random()*256;
+      g.beginPath(); g.moveTo(0, y);
+      g.bezierCurveTo(80, y + Math.random()*8 - 4, 170, y + Math.random()*8 - 4, 256, y);
+      g.stroke();
+    }
+  }
+  const woodTex = new THREE.CanvasTexture(wood);
+  woodTex.wrapS = woodTex.wrapT = THREE.RepeatWrapping;
+  woodTex.repeat.set(3, 3);
+  const counter = new THREE.Mesh(new THREE.PlaneGeometry(40, 40), new THREE.MeshStandardMaterial({map:woodTex, roughness:.8}));
+  counter.rotation.x = -Math.PI/2; counter.position.y = -2.6; counter.receiveShadow = true;
+  scene.add(counter);
+
+  // 黒いコンロ
+  const stove = new THREE.Mesh(new THREE.BoxGeometry(9, 0.3, 8), new THREE.MeshStandardMaterial({color:'#1c1c1f', roughness:.4, metalness:.2}));
+  stove.position.set(0, -1.95, 0.3); stove.receiveShadow = true;
+  scene.add(stove);
+
+  // 塗れ具合を描く絵（フライパンの底に貼る）
+  const S = 512;
+  const paint = document.createElement('canvas');
+  paint.width = paint.height = S;
+  const pg = paint.getContext('2d');
+  const paintTex = new THREE.CanvasTexture(paint);
+
+  // フライパン（グループごと傾ける）
+  const pan = new THREE.Group();
+  scene.add(pan);
+  const dark = new THREE.MeshStandardMaterial({color:'#38383c', roughness:.45, metalness:.55});
+  const bottom = new THREE.Mesh(new THREE.CircleGeometry(R, 72), new THREE.MeshStandardMaterial({map:paintTex, roughness:.55, metalness:.15}));
+  bottom.rotation.x = -Math.PI/2; bottom.receiveShadow = true;
+  pan.add(bottom);
+  const base = new THREE.Mesh(new THREE.CylinderGeometry(R + 0.1, R - 0.3, 0.3, 72), dark);
+  base.position.y = -0.16; base.castShadow = true;
+  pan.add(base);
+  const wall = new THREE.Mesh(new THREE.CylinderGeometry(R + 0.5, R, 0.55, 72, 1, true), new THREE.MeshStandardMaterial({color:'#3e3e43', roughness:.4, metalness:.6, side:THREE.DoubleSide}));
+  wall.position.y = 0.27; wall.castShadow = true;
+  pan.add(wall);
+  const rim = new THREE.Mesh(new THREE.TorusGeometry(R + 0.5, 0.07, 10, 72), new THREE.MeshStandardMaterial({color:'#77777d', roughness:.3, metalness:.8}));
+  rim.rotation.x = Math.PI/2; rim.position.y = 0.55;
+  pan.add(rim);
+  const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.26, 3.4, 20), new THREE.MeshStandardMaterial({color:'#222225', roughness:.6}));
+  handle.rotation.x = Math.PI/2 - 0.08; handle.position.set(0, 0.42, R + 0.5 + 1.65); handle.castShadow = true;
+  pan.add(handle);
+
+  // バター
+  // バター：角の丸い四角を押し出して作る
+  const hw = BUTTER_HALF - 0.07, cr = 0.12;
+  const bs = new THREE.Shape();
+  bs.moveTo(-hw + cr, -hw); bs.lineTo(hw - cr, -hw); bs.quadraticCurveTo(hw, -hw, hw, -hw + cr);
+  bs.lineTo(hw, hw - cr); bs.quadraticCurveTo(hw, hw, hw - cr, hw);
+  bs.lineTo(-hw + cr, hw); bs.quadraticCurveTo(-hw, hw, -hw, hw - cr);
+  bs.lineTo(-hw, -hw + cr); bs.quadraticCurveTo(-hw, -hw, -hw + cr, -hw);
+  const bGeo = new THREE.ExtrudeGeometry(bs, {depth:0.2, bevelEnabled:true, bevelThickness:0.08, bevelSize:0.07, bevelSegments:6, curveSegments:12});
+  bGeo.rotateX(-Math.PI/2);
+  bGeo.computeBoundingBox();
+  bGeo.translate(0, -bGeo.boundingBox.min.y, 0);
+  bGeo.computeVertexNormals();
+  const butter = new THREE.Mesh(bGeo, new THREE.MeshStandardMaterial({color:'#f6e2a2', roughness:.32, emissive:'#3d3010', emissiveIntensity:.18}));
+  butter.castShadow = true;
+  pan.add(butter);
+
+
+  // 塗れたかどうかのマス目
+  const N = 44, cell = 2*R/N;
+  const grid = new Uint8Array(N*N), inside = new Uint8Array(N*N);
+  let total = 0, covered = 0;
+  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+    const x = -R + (i + .5)*cell, z = -R + (j + .5)*cell;
+    if (Math.hypot(x, z) <= R - 0.06) { inside[j*N + i] = 1; total++; }
+  }
+
+  const st = {x:0, z:0, vx:0, vz:0, lx:0, lz:0, tx:0, tz:0, gx:0, gz:0, sx:0, sz:0, life:1, started:false, done:false};
+
+  // 絵を3枚重ねて作る：フライパンの地 ＋ 溶けバターのつや（塗れた所だけ）
+  const mk = () => { const c = document.createElement('canvas'); c.width = c.height = S; return c; };
+  const baseC = mk(), maskC = mk(), sheenC = mk(), tmpC = mk();
+  const mg = maskC.getContext('2d'), tg = tmpC.getContext('2d');
+  {
+    const b = baseC.getContext('2d');
+    const g = b.createRadialGradient(S/2, S/2, 10, S/2, S/2, S/2);
+    g.addColorStop(0, '#6e6e72'); g.addColorStop(1, '#4a4a4e');
+    b.fillStyle = g; b.fillRect(0, 0, S, S);
+    for (let k = 0; k < 900; k++) {
+      b.fillStyle = `rgba(255,255,255,${Math.random()*0.06})`;
+      b.fillRect(Math.random()*S, Math.random()*S, 2, 2);
+    }
+    // 溶けバター：うすい金色＋ところどころ光るつや
+    const h = sheenC.getContext('2d');
+    h.fillStyle = 'rgba(200,158,70,.38)'; h.fillRect(0, 0, S, S);
+    for (let k = 0; k < 40; k++) {
+      const x = Math.random()*S, y = Math.random()*S, r = 20 + Math.random()*60;
+      const sg = h.createRadialGradient(x, y, 0, x, y, r);
+      sg.addColorStop(0, 'rgba(255,240,200,.22)'); sg.addColorStop(1, 'rgba(255,240,200,0)');
+      h.fillStyle = sg; h.beginPath(); h.arc(x, y, r, 0, Math.PI*2); h.fill();
+    }
+  }
+  let dirty = true;
+  function compose() {
+    pg.drawImage(baseC, 0, 0);
+    tg.globalCompositeOperation = 'source-over';
+    tg.clearRect(0, 0, S, S);
+    tg.drawImage(sheenC, 0, 0);
+    tg.globalCompositeOperation = 'destination-in';
+    tg.drawImage(maskC, 0, 0);
+    pg.drawImage(tmpC, 0, 0);
+    paintTex.needsUpdate = true;
+    dirty = false;
+  }
+  function clearPaint() {
+    mg.clearRect(0, 0, S, S);
+    dirty = true;
+  }
+
+  function stamp(x, z) {
+    const px = (x/R + 1)/2*S, py = (z/R + 1)/2*S, pr = BRUSH/R/2*S;
+    const g = mg.createRadialGradient(px, py, pr*0.35, px, py, pr);
+    g.addColorStop(0, 'rgba(255,255,255,1)');
+    g.addColorStop(1, 'rgba(255,255,255,0)');
+    mg.fillStyle = g;
+    mg.beginPath(); mg.arc(px, py, pr, 0, Math.PI*2); mg.fill();
+    dirty = true;
+    const r2 = BRUSH*BRUSH*0.8;
+    const i0 = Math.max(0, Math.floor((x - BRUSH + R)/cell)), i1 = Math.min(N - 1, Math.floor((x + BRUSH + R)/cell));
+    const j0 = Math.max(0, Math.floor((z - BRUSH + R)/cell)), j1 = Math.min(N - 1, Math.floor((z + BRUSH + R)/cell));
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+      const k = j*N + i;
+      if (!inside[k] || grid[k]) continue;
+      const cx = -R + (i + .5)*cell, cz = -R + (j + .5)*cell;
+      if ((cx - x)**2 + (cz - z)**2 <= r2) { grid[k] = 1; covered++; }
+    }
+  }
+
+  const lifeEl = document.getElementById('life');
+  const endT = document.getElementById('endT'), endP = document.getElementById('endP');
+  function finish(ok) {
+    st.done = true;
+    endT.textContent = ok ? 'ぜんぶ ぬれた！' : 'バターが なくなっちゃった';
+    endP.textContent = ok ? 'じょうずに できたね！' : 'もういちど やってみよう！';
+    winEl.classList.add('on');
+  }
+  function showPct() {
+    const p = total ? covered/total*100 : 0;
+    const shown = p >= CLEAR_AT ? 100 : Math.floor(p);
+    pctEl.textContent = shown;
+    barEl.style.width = shown + '%';
+    if (p >= CLEAR_AT && !st.done) finish(true);
+  }
+  function showLife() {
+    lifeEl.style.width = (st.life*100).toFixed(1) + '%';
+    lifeEl.classList.toggle('low', st.life < 0.25);
+  }
+
+  function reset() {
+    grid.fill(0); covered = 0;
+    Object.assign(st, {x:0, z:0, vx:0, vz:0, lx:0, lz:0, life:1, started:false, done:false});
+    clearPaint(); stamp(0, 0); compose(); showPct(); showLife();
+    winEl.classList.remove('on');
+  }
+
+  // 操作：ドラッグ
+  let drag = null;
+  const clamp = v => Math.max(-1, Math.min(1, v));
+  addEventListener('pointerdown', e => {
+    if (e.target.closest('button,.card')) return;
+    drag = {x:e.clientX, y:e.clientY, id:e.pointerId};
+  });
+  addEventListener('pointermove', e => {
+    if (!drag || e.pointerId !== drag.id) return;
+    const s = Math.min(innerWidth, innerHeight)*0.22;
+    st.gx = clamp((e.clientX - drag.x)/s);
+    st.gz = clamp((e.clientY - drag.y)/s);
+  });
+  const end = e => { if (drag && e.pointerId === drag.id) { drag = null; st.gx = 0; st.gz = 0; } };
+  addEventListener('pointerup', end);
+  addEventListener('pointercancel', end);
+
+  // 操作：矢印キー
+  const keys = {};
+  addEventListener('keydown', e => { if (e.key.startsWith('Arrow')) { keys[e.key] = 1; e.preventDefault(); } });
+  addEventListener('keyup', e => { delete keys[e.key]; });
+
+  // 操作：端末のかたむき（ふつうのサイトで開いたときだけ使える）
+  const tiltBtn = document.getElementById('tiltBtn'), hintEl = document.getElementById('hint');
+  let sensor = null, base0 = null;
+  function onOrient(e) {
+    if (e.beta == null || e.gamma == null) return;
+    const ang = (screen.orientation && screen.orientation.angle) || window.orientation || 0;
+    let x = e.gamma, z = e.beta;
+    if (ang === 90) { x = e.beta; z = -e.gamma; }
+    else if (ang === -90 || ang === 270) { x = -e.beta; z = e.gamma; }
+    if (!base0) base0 = {x, z};
+    sensor = {x: clamp((x - base0.x)/TILT_DEG), z: clamp((z - base0.z)/TILT_DEG), t: performance.now()};
+  }
+  if ('DeviceOrientationEvent' in window && matchMedia('(pointer:coarse)').matches) tiltBtn.hidden = false;
+  tiltBtn.addEventListener('click', async () => {
+    try {
+      if (typeof DeviceOrientationEvent.requestPermission === 'function') {
+        const r = await DeviceOrientationEvent.requestPermission();
+        if (r !== 'granted') throw new Error('denied');
+      }
+      base0 = null; sensor = null;
+      addEventListener('deviceorientation', onOrient);
+      hintEl.textContent = 'いまの もちかたが まっすぐ だよ';
+      setTimeout(() => {
+        if (!sensor) { hintEl.textContent = 'ここでは かたむけが つかえないよ。ゆびで あそんでね'; tiltBtn.hidden = true; }
+        else hintEl.textContent = 'たぶれっとを かたむけてね';
+      }, 1200);
+    } catch (err) {
+      hintEl.textContent = 'ここでは かたむけが つかえないよ。ゆびで あそんでね';
+      tiltBtn.hidden = true;
+    }
+  });
+
+  document.getElementById('reset').addEventListener('click', () => { base0 = null; reset(); });
+  document.getElementById('again').addEventListener('click', reset);
+
+  function resize() {
+    const w = innerWidth, h = innerHeight, a = w/h;
+    renderer.setSize(w, h);
+    camera.aspect = a;
+    const k = Math.max(1, 0.8/a);
+    camera.position.set(0, 11*k, 7.4*k);
+    camera.lookAt(0, -0.7, 1.0);
+    camera.updateProjectionMatrix();
+  }
+  const ro = new ResizeObserver(resize);
+  ro.observe(document.body);
+  resize();
+
+  let last = performance.now();
+  function tick(now) {
+    const dt = Math.min(0.033, (now - last)/1000);
+    last = now;
+
+    let kx = (keys.ArrowRight ? 1 : 0) - (keys.ArrowLeft ? 1 : 0);
+    let kz = (keys.ArrowDown ? 1 : 0) - (keys.ArrowUp ? 1 : 0);
+    const useSensor = sensor && !drag && !kx && !kz;
+    const goalX = drag ? st.gx : useSensor ? sensor.x : kx, goalZ = drag ? st.gz : useSensor ? sensor.z : kz;
+    const f = Math.min(1, dt*10);
+    st.tx += (goalX - st.tx)*f;
+    st.tz += (goalZ - st.tz)*f;
+    pan.rotation.z = -st.tx*MAX_TILT;
+    pan.rotation.x = st.tz*MAX_TILT;
+
+    if (!st.done) {
+      st.vx += st.tx*GRAVITY*dt;
+      st.vz += st.tz*GRAVITY*dt;
+      const damp = Math.max(0, 1 - FRICTION*dt*(Math.hypot(st.tx, st.tz) < 0.08 ? 3 : 1));
+      st.vx *= damp; st.vz *= damp;
+      st.x += st.vx*dt; st.z += st.vz*dt;
+
+      if (!st.started && Math.hypot(st.tx, st.tz) > 0.12) st.started = true;
+      if (st.started) {
+        st.life = Math.max(0, st.life - dt/BUTTER_TIME);
+        showLife();
+        if (st.life <= 0) finish(false);
+      }
+      const bs = 0.35 + 0.65*st.life;
+      const maxD = R - BUTTER_HALF*bs - 0.04, d = Math.hypot(st.x, st.z);
+      if (d > maxD) {
+        const nx = st.x/d, nz = st.z/d;
+        st.x = nx*maxD; st.z = nz*maxD;
+        const vn = st.vx*nx + st.vz*nz;
+        if (vn > 0) { st.vx -= nx*vn*BOUNCE; st.vz -= nz*vn*BOUNCE; }
+      }
+
+      const moved = Math.hypot(st.x - st.lx, st.z - st.lz);
+      if (moved > 0.06) {
+        const steps = Math.ceil(moved/0.06);
+        for (let s = 1; s <= steps; s++) stamp(st.lx + (st.x - st.lx)*s/steps, st.lz + (st.z - st.lz)*s/steps);
+        st.lx = st.x; st.lz = st.z;
+        showPct();
+      }
+    }
+
+    const bsz = 0.35 + 0.65*st.life;
+    butter.scale.set(bsz, 0.5 + 0.5*bsz, bsz);
+    butter.visible = st.life > 0;
+    butter.position.set(st.x, 0.004, st.z);
+    if (dirty) compose();
+
+    renderer.render(scene, camera);
+    requestAnimationFrame(tick);
+  }
+
+  reset();
+  requestAnimationFrame(tick);
+}
+}
+</script>
+</body>
+</html>
