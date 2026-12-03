@@ -45,6 +45,33 @@ button:focus-visible{outline:3px solid var(--butter);outline-offset:2px}
 .bar.life i.low{background:#e0703a}
 .btns{display:flex;gap:10px;flex-wrap:wrap;justify-content:flex-end}
 .foot{flex-wrap:wrap}
+.hud{display:grid;grid-template-columns:1fr auto 1fr}
+.meter{justify-self:end}
+.clock{text-align:center}
+.time{font-size:clamp(30px,8vw,46px);font-weight:800;line-height:1.05;font-variant-numeric:tabular-nums;color:var(--ink);text-shadow:0 2px 0 #fff}
+.time small{font-size:.42em;margin-left:2px}
+.best{font-size:12px;font-weight:800;background:rgba(255,255,255,.8);border-radius:6px;padding:0 8px;display:inline-block}
+.card{max-width:380px;max-height:calc(100dvh - 48px);overflow:auto}
+.big{font-size:44px;font-weight:800;line-height:1.1;margin:4px 0 2px;font-variant-numeric:tabular-nums}
+.big small{font-size:.45em;margin-left:4px}
+.rankin{font-weight:800;color:#c0661a;margin:0 0 12px;min-height:1.5em}
+.namebox{display:grid;gap:8px;margin:0 0 14px;text-align:left}
+.namebox label{font-size:14px;font-weight:800}
+.namebox input{font:inherit;font-size:20px;font-weight:800;min-height:52px;padding:0 14px;border:2px solid #e2d6bf;border-radius:14px;background:#fff;color:var(--ink);user-select:text;-webkit-user-select:text}
+.namebox input:focus-visible{outline:3px solid var(--butter);outline-offset:1px}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chips button{min-height:40px;font-size:15px;padding:0 14px;background:#f1e7d3;box-shadow:none}
+.row{display:flex;gap:10px;justify-content:center;flex-wrap:wrap}
+.card .ghost{background:#efe6d6}
+ol.rank{list-style:none;margin:0 0 16px;padding:0;text-align:left}
+ol.rank li{display:grid;grid-template-columns:2.2em minmax(0,1fr) auto;align-items:center;gap:6px;padding:8px 10px;border-radius:12px;font-weight:800}
+ol.rank li:nth-child(odd){background:#f6eedf}
+ol.rank li.me{background:var(--butter)}
+ol.rank .n{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+ol.rank .t{font-variant-numeric:tabular-nums;white-space:nowrap}
+.empty{color:#7a6a55;margin:0 0 16px}
+[hidden]{display:none!important}
+@media(max-width:560px){.tag{display:none}.bar.life{width:96px}.best{font-size:11px;max-width:150px}.hud{gap:6px;padding:10px 12px}}
 .load{position:fixed;inset:0;display:grid;place-items:center;font-weight:800;color:var(--ink)}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
@@ -54,9 +81,13 @@ button:focus-visible{outline:3px solid var(--butter);outline-offset:2px}
 <div id="game"></div>
 <div class="hud">
   <div class="left">
-    <div class="tag">ぬりぬりバター v4</div>
+    <div class="tag">ぬりぬりバター v5</div>
     <div class="lbl life-l">バター</div>
     <div class="bar life"><i id="life"></i></div>
+  </div>
+  <div class="clock">
+    <div class="time"><span id="time">0.00</span><small>びょう</small></div>
+    <div class="best" id="best" hidden></div>
   </div>
   <div class="meter">
     <div class="lbl">ぬれた</div>
@@ -68,14 +99,30 @@ button:focus-visible{outline:3px solid var(--butter);outline-offset:2px}
   <div class="hint" id="hint">ゆびで かたむけてね</div>
   <div class="btns">
     <button id="tiltBtn" type="button" hidden>かたむけて あそぶ</button>
+    <button id="rankBtn" type="button">ランキング</button>
     <button id="reset" type="button">やりなおす</button>
   </div>
 </div>
 <div class="win" id="win">
   <div class="card">
     <h2 id="endT">ぜんぶ ぬれた！</h2>
+    <div class="big" id="endTime" hidden></div>
     <p id="endP">じょうずに できたね！</p>
-    <button id="again" type="button">もういっかい</button>
+    <p class="rankin" id="rankIn" hidden></p>
+    <form class="namebox" id="nameForm" hidden>
+      <label for="nameIn">なまえ</label>
+      <input id="nameIn" maxlength="8" autocomplete="off" placeholder="なまえを いれてね">
+      <div class="chips" id="chips"></div>
+      <button type="submit">きろくする</button>
+    </form>
+    <div id="rankArea" hidden>
+      <ol class="rank" id="rankList"></ol>
+      <p class="empty" id="rankEmpty" hidden>まだ きろくが ないよ</p>
+    </div>
+    <div class="row">
+      <button id="again" type="button">もういっかい</button>
+      <button id="closeBtn" class="ghost" type="button" hidden>とじる</button>
+    </div>
   </div>
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
@@ -89,8 +136,9 @@ const FRICTION = 1.8;     // 止まりやすさ（大きいほどすぐ止まる
 const BOUNCE = 1.1;       // ふちで跳ね返る強さ（1で跳ね返らない）
 const BRUSH = 0.72;       // バターが塗る幅（大きいほど簡単）
 const BUTTER_HALF = 0.35; // バターの半分の大きさ
-const BUTTER_TIME = 60;   // バターがなくなるまでの秒数
-const CLEAR_AT = 95;      // 何％ぬれたらクリアか
+const BUTTER_TIME = 90;   // バターがなくなるまでの秒数
+const CLEAR_AT = 100;     // 何％ぬれたらクリアか
+const RANK_SIZE = 10;     // ランキングに のこる人数
 const TILT_DEG = 18;      // 端末を何度かたむけたら最大か（大きいほどゆっくり）
 // ======================================================
 
@@ -155,6 +203,9 @@ if (!window.THREE) {
   paint.width = paint.height = S;
   const pg = paint.getContext('2d');
   const paintTex = new THREE.CanvasTexture(paint);
+  paintTex.magFilter = THREE.NearestFilter;   // ぼかさず、パキッと
+  paintTex.minFilter = THREE.LinearFilter;
+  paintTex.generateMipmaps = false;
 
   // フライパン（グループごと傾ける）
   const pan = new THREE.Group();
@@ -194,87 +245,148 @@ if (!window.THREE) {
   pan.add(butter);
 
 
-  // 塗れたかどうかのマス目
-  const N = 44, cell = 2*R/N;
+  // 塗れたかどうかのマス目（見た目もこのマス目で描くので、見えている所＝数えている所）
+  const N = 128, cell = 2*R/N, PX = S/N;
   const grid = new Uint8Array(N*N), inside = new Uint8Array(N*N);
   let total = 0, covered = 0;
   for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
     const x = -R + (i + .5)*cell, z = -R + (j + .5)*cell;
-    if (Math.hypot(x, z) <= R - 0.06) { inside[j*N + i] = 1; total++; }
+    if (Math.hypot(x, z) <= R - cell*0.5) { inside[j*N + i] = 1; total++; }
   }
 
-  const st = {x:0, z:0, vx:0, vz:0, lx:0, lz:0, tx:0, tz:0, gx:0, gz:0, sx:0, sz:0, life:1, started:false, done:false};
+  const st = {x:0, z:0, vx:0, vz:0, lx:0, lz:0, tx:0, tz:0, gx:0, gz:0, life:1, time:0, started:false, done:false};
 
-  // 絵を3枚重ねて作る：フライパンの地 ＋ 溶けバターのつや（塗れた所だけ）
+  // 絵：フライパンの地 ＋ 塗れたマス（同じ色でベタ塗り）
   const mk = () => { const c = document.createElement('canvas'); c.width = c.height = S; return c; };
-  const baseC = mk(), maskC = mk(), sheenC = mk(), tmpC = mk();
-  const mg = maskC.getContext('2d'), tg = tmpC.getContext('2d');
+  const baseC = mk(), layerC = mk();
+  const lg = layerC.getContext('2d');
   {
     const b = baseC.getContext('2d');
     const g = b.createRadialGradient(S/2, S/2, 10, S/2, S/2, S/2);
     g.addColorStop(0, '#6e6e72'); g.addColorStop(1, '#4a4a4e');
     b.fillStyle = g; b.fillRect(0, 0, S, S);
-    for (let k = 0; k < 900; k++) {
-      b.fillStyle = `rgba(255,255,255,${Math.random()*0.06})`;
-      b.fillRect(Math.random()*S, Math.random()*S, 2, 2);
-    }
-    // 溶けバター：うすい金色＋ところどころ光るつや
-    const h = sheenC.getContext('2d');
-    h.fillStyle = 'rgba(200,158,70,.38)'; h.fillRect(0, 0, S, S);
-    for (let k = 0; k < 40; k++) {
-      const x = Math.random()*S, y = Math.random()*S, r = 20 + Math.random()*60;
-      const sg = h.createRadialGradient(x, y, 0, x, y, r);
-      sg.addColorStop(0, 'rgba(255,240,200,.22)'); sg.addColorStop(1, 'rgba(255,240,200,0)');
-      h.fillStyle = sg; h.beginPath(); h.arc(x, y, r, 0, Math.PI*2); h.fill();
-    }
   }
+  const PAINT = 'rgba(214,166,66,.62)';   // 塗れた所の色
   let dirty = true;
   function compose() {
     pg.drawImage(baseC, 0, 0);
-    tg.globalCompositeOperation = 'source-over';
-    tg.clearRect(0, 0, S, S);
-    tg.drawImage(sheenC, 0, 0);
-    tg.globalCompositeOperation = 'destination-in';
-    tg.drawImage(maskC, 0, 0);
-    pg.drawImage(tmpC, 0, 0);
+    pg.drawImage(layerC, 0, 0);
     paintTex.needsUpdate = true;
     dirty = false;
   }
   function clearPaint() {
-    mg.clearRect(0, 0, S, S);
+    lg.clearRect(0, 0, S, S);
+    lg.fillStyle = PAINT;
     dirty = true;
   }
 
   function stamp(x, z) {
-    const px = (x/R + 1)/2*S, py = (z/R + 1)/2*S, pr = BRUSH/R/2*S;
-    const g = mg.createRadialGradient(px, py, pr*0.35, px, py, pr);
-    g.addColorStop(0, 'rgba(255,255,255,1)');
-    g.addColorStop(1, 'rgba(255,255,255,0)');
-    mg.fillStyle = g;
-    mg.beginPath(); mg.arc(px, py, pr, 0, Math.PI*2); mg.fill();
-    dirty = true;
-    const r2 = BRUSH*BRUSH*0.8;
+    const r2 = BRUSH*BRUSH;
     const i0 = Math.max(0, Math.floor((x - BRUSH + R)/cell)), i1 = Math.min(N - 1, Math.floor((x + BRUSH + R)/cell));
     const j0 = Math.max(0, Math.floor((z - BRUSH + R)/cell)), j1 = Math.min(N - 1, Math.floor((z + BRUSH + R)/cell));
     for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
       const k = j*N + i;
       if (!inside[k] || grid[k]) continue;
       const cx = -R + (i + .5)*cell, cz = -R + (j + .5)*cell;
-      if ((cx - x)**2 + (cz - z)**2 <= r2) { grid[k] = 1; covered++; }
+      if ((cx - x)**2 + (cz - z)**2 <= r2) {
+        grid[k] = 1; covered++;
+        lg.fillRect(i*PX, j*PX, PX, PX);
+        dirty = true;
+      }
     }
   }
 
   const lifeEl = document.getElementById('life');
   const endT = document.getElementById('endT'), endP = document.getElementById('endP');
+  const timeEl = document.getElementById('time'), bestEl = document.getElementById('best');
+  const endTime = document.getElementById('endTime'), rankIn = document.getElementById('rankIn');
+  const nameForm = document.getElementById('nameForm'), nameIn = document.getElementById('nameIn'), chipsEl = document.getElementById('chips');
+  const rankArea = document.getElementById('rankArea'), rankList = document.getElementById('rankList'), rankEmpty = document.getElementById('rankEmpty');
+  const againBtn = document.getElementById('again'), closeBtn = document.getElementById('closeBtn');
+  const fmt = t => t.toFixed(2);
+  const esc = v => String(v).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+  // ランキングは この端末の中に保存する
+  const KEY = 'nurinuri-rank-v1', NAMEKEY = 'nurinuri-name-v1';
+  function load(k, d) { try { const v = JSON.parse(localStorage.getItem(k)); return v ?? d; } catch (e) { return d; } }
+  function save(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
+  let ranks = load(KEY, []);
+  if (!Array.isArray(ranks)) ranks = [];
+  let lastTime = 0, savedId = null;
+
+  function showBest() {
+    if (ranks.length) { bestEl.textContent = 'いちばん ' + fmt(ranks[0].t) + 'びょう（' + ranks[0].n + '）'; bestEl.hidden = false; }
+    else bestEl.hidden = true;
+  }
+  function drawRanks() {
+    rankList.innerHTML = ranks.map((r, i) =>
+      `<li class="${r.id === savedId ? 'me' : ''}"><span>${i + 1}い</span><span class="n">${esc(r.n)}</span><span class="t">${fmt(r.t)}びょう</span></li>`).join('');
+    rankEmpty.hidden = ranks.length > 0;
+    rankArea.hidden = false;
+  }
+  function placeOf(t) {
+    const p = ranks.filter(r => r.t <= t).length;
+    return p < RANK_SIZE ? p + 1 : 0;
+  }
+  function drawChips() {
+    const names = [...new Set(ranks.map(r => r.n))].slice(0, 5);
+    chipsEl.innerHTML = names.map(n => `<button type="button" data-n="${esc(n)}">${esc(n)}</button>`).join('');
+  }
+  chipsEl.addEventListener('click', e => {
+    const b = e.target.closest('button[data-n]');
+    if (b) { nameIn.value = b.dataset.n; nameIn.focus(); }
+  });
+  nameForm.addEventListener('submit', e => {
+    e.preventDefault();
+    const n = nameIn.value.trim().slice(0, 8) || 'ななし';
+    savedId = Date.now();
+    ranks.push({id: savedId, n, t: lastTime});
+    ranks.sort((a, b) => a.t - b.t);
+    ranks = ranks.slice(0, RANK_SIZE);
+    save(KEY, ranks); save(NAMEKEY, n);
+    nameForm.hidden = true;
+    rankIn.textContent = ranks.some(r => r.id === savedId) ? 'きろく したよ！' : '';
+    drawRanks(); showBest();
+  });
+
+  function openCard() { winEl.classList.add('on'); }
   function finish(ok) {
     st.done = true;
-    endT.textContent = ok ? 'ぜんぶ ぬれた！' : 'バターが なくなっちゃった';
-    endP.textContent = ok ? 'じょうずに できたね！' : 'もういちど やってみよう！';
-    winEl.classList.add('on');
+    lastTime = st.time; savedId = null;
+    rankArea.hidden = true; closeBtn.hidden = true; againBtn.hidden = false;
+    if (ok) {
+      endT.textContent = 'ぜんぶ ぬれた！';
+      endTime.innerHTML = fmt(lastTime) + '<small>びょう</small>';
+      endTime.hidden = false;
+      const place = placeOf(lastTime);
+      endP.textContent = place === 1 ? 'しんきろく！ すごい！' : 'じょうずに できたね！';
+      rankIn.hidden = !place;
+      rankIn.textContent = place ? 'ランキング ' + place + 'い！' : '';
+      nameForm.hidden = !place;
+      if (place) { nameIn.value = load(NAMEKEY, ''); drawChips(); }
+      else drawRanks();
+    } else {
+      endT.textContent = 'バターが なくなっちゃった';
+      endTime.hidden = true;
+      endP.textContent = 'ぬれたのは ' + pctEl.textContent + '%。もういちど やってみよう！';
+      rankIn.hidden = true; nameForm.hidden = true;
+    }
+    openCard();
   }
+  function showRanking() {
+    endT.textContent = 'ランキング';
+    endTime.hidden = true; endP.textContent = 'はやく ぜんぶ ぬれた じゅん';
+    rankIn.hidden = true; nameForm.hidden = true;
+    savedId = null; drawRanks();
+    againBtn.hidden = true; closeBtn.hidden = false;
+    openCard();
+  }
+  document.getElementById('rankBtn').addEventListener('click', showRanking);
+  closeBtn.addEventListener('click', () => winEl.classList.remove('on'));
+
   function showPct() {
     const p = total ? covered/total*100 : 0;
-    const shown = p >= CLEAR_AT ? 100 : Math.floor(p);
+    const shown = covered >= total ? 100 : Math.min(99, Math.floor(p));
     pctEl.textContent = shown;
     barEl.style.width = shown + '%';
     if (p >= CLEAR_AT && !st.done) finish(true);
@@ -286,16 +398,18 @@ if (!window.THREE) {
 
   function reset() {
     grid.fill(0); covered = 0;
-    Object.assign(st, {x:0, z:0, vx:0, vz:0, lx:0, lz:0, life:1, started:false, done:false});
+    Object.assign(st, {x:0, z:0, vx:0, vz:0, lx:0, lz:0, life:1, time:0, started:false, done:false});
     clearPaint(); stamp(0, 0); compose(); showPct(); showLife();
+    timeEl.textContent = fmt(0);
     winEl.classList.remove('on');
   }
+  showBest();
 
   // 操作：ドラッグ
   let drag = null;
   const clamp = v => Math.max(-1, Math.min(1, v));
   addEventListener('pointerdown', e => {
-    if (e.target.closest('button,.card')) return;
+    if (e.target.closest('button,.card,input')) return;
     drag = {x:e.clientX, y:e.clientY, id:e.pointerId};
   });
   addEventListener('pointermove', e => {
@@ -310,7 +424,7 @@ if (!window.THREE) {
 
   // 操作：矢印キー
   const keys = {};
-  addEventListener('keydown', e => { if (e.key.startsWith('Arrow')) { keys[e.key] = 1; e.preventDefault(); } });
+  addEventListener('keydown', e => { if (e.target.tagName !== 'INPUT' && e.key.startsWith('Arrow')) { keys[e.key] = 1; e.preventDefault(); } });
   addEventListener('keyup', e => { delete keys[e.key]; });
 
   // 操作：端末のかたむき（ふつうのサイトで開いたときだけ使える）
@@ -363,7 +477,8 @@ if (!window.THREE) {
 
   let last = performance.now();
   function tick(now) {
-    const dt = Math.min(0.033, (now - last)/1000);
+    const raw = Math.min(0.25, (now - last)/1000);   // 本当に経った時間（タイム用）
+    const dt = Math.min(0.033, raw);                   // 動きの計算用
     last = now;
 
     let kx = (keys.ArrowRight ? 1 : 0) - (keys.ArrowLeft ? 1 : 0);
@@ -385,7 +500,9 @@ if (!window.THREE) {
 
       if (!st.started && Math.hypot(st.tx, st.tz) > 0.12) st.started = true;
       if (st.started) {
-        st.life = Math.max(0, st.life - dt/BUTTER_TIME);
+        st.time += raw;
+        timeEl.textContent = fmt(st.time);
+        st.life = Math.max(0, st.life - raw/BUTTER_TIME);
         showLife();
         if (st.life <= 0) finish(false);
       }
