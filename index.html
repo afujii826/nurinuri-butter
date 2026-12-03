@@ -81,7 +81,7 @@ ol.rank .t{font-variant-numeric:tabular-nums;white-space:nowrap}
 <div id="game"></div>
 <div class="hud">
   <div class="left">
-    <div class="tag">ぬりぬりバター v5</div>
+    <div class="tag">ぬりぬりバター v6</div>
     <div class="lbl life-l">バター</div>
     <div class="bar life"><i id="life"></i></div>
   </div>
@@ -198,12 +198,11 @@ if (!window.THREE) {
   scene.add(stove);
 
   // 塗れ具合を描く絵（フライパンの底に貼る）
-  const S = 512;
+  const S = 1024;
   const paint = document.createElement('canvas');
   paint.width = paint.height = S;
   const pg = paint.getContext('2d');
   const paintTex = new THREE.CanvasTexture(paint);
-  paintTex.magFilter = THREE.NearestFilter;   // ぼかさず、パキッと
   paintTex.minFilter = THREE.LinearFilter;
   paintTex.generateMipmaps = false;
 
@@ -246,7 +245,7 @@ if (!window.THREE) {
 
 
   // 塗れたかどうかのマス目（見た目もこのマス目で描くので、見えている所＝数えている所）
-  const N = 128, cell = 2*R/N, PX = S/N;
+  const N = 256, cell = 2*R/N;
   const grid = new Uint8Array(N*N), inside = new Uint8Array(N*N);
   let total = 0, covered = 0;
   for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
@@ -266,11 +265,14 @@ if (!window.THREE) {
     g.addColorStop(0, '#6e6e72'); g.addColorStop(1, '#4a4a4e');
     b.fillStyle = g; b.fillRect(0, 0, S, S);
   }
-  const PAINT = 'rgba(214,166,66,.62)';   // 塗れた所の色
+  const PAINT = 'rgb(214,166,66)';   // 塗れた所の色
+  const PAINT_ALPHA = 0.62;          // 塗れた所の濃さ（0〜1）
   let dirty = true;
   function compose() {
     pg.drawImage(baseC, 0, 0);
+    pg.globalAlpha = PAINT_ALPHA;
     pg.drawImage(layerC, 0, 0);
+    pg.globalAlpha = 1;
     paintTex.needsUpdate = true;
     dirty = false;
   }
@@ -281,7 +283,11 @@ if (!window.THREE) {
   }
 
   function stamp(x, z) {
-    const r2 = BRUSH*BRUSH;
+    // 見た目：ふちの滑らかな丸をベタ塗り
+    lg.beginPath(); lg.arc((x/R + 1)/2*S, (z/R + 1)/2*S, BRUSH/R/2*S, 0, Math.PI*2); lg.fill();
+    dirty = true;
+    // 数える：丸の中心からBRUSH（＋マス半分）以内のマスを「ぬれた」にする
+    const rr = BRUSH + cell*0.5, r2 = rr*rr;
     const i0 = Math.max(0, Math.floor((x - BRUSH + R)/cell)), i1 = Math.min(N - 1, Math.floor((x + BRUSH + R)/cell));
     const j0 = Math.max(0, Math.floor((z - BRUSH + R)/cell)), j1 = Math.min(N - 1, Math.floor((z + BRUSH + R)/cell));
     for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
@@ -290,8 +296,6 @@ if (!window.THREE) {
       const cx = -R + (i + .5)*cell, cz = -R + (j + .5)*cell;
       if ((cx - x)**2 + (cz - z)**2 <= r2) {
         grid[k] = 1; covered++;
-        lg.fillRect(i*PX, j*PX, PX, PX);
-        dirty = true;
       }
     }
   }
