@@ -71,6 +71,17 @@ ol.rank .n{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 ol.rank .t{font-variant-numeric:tabular-nums;white-space:nowrap}
 .empty{color:#7a6a55;margin:0 0 16px}
 [hidden]{display:none!important}
+.lifebox{background:#fffaf0;border-radius:14px;padding:8px 12px 10px;box-shadow:0 2px 0 rgba(0,0,0,.15);margin-top:4px}
+.lifehead{display:flex;align-items:baseline;gap:4px;font-size:13px;font-weight:800;color:var(--ink);white-space:nowrap}
+.lifehead b{font-size:24px;line-height:1;font-variant-numeric:tabular-nums;margin-left:4px}
+.lifehead small{font-size:12px}
+.bicon{display:inline-block;width:14px;height:11px;border-radius:3px;background:#f6e2a2;border:1.5px solid #c9a646;align-self:center;margin-right:2px}
+.lifebox .bar.life{width:150px;height:14px;margin-top:6px;background:#eadfca;border-radius:8px}
+.lifebox .bar.life i{background:#e9c24a;border-radius:8px}
+.lifebox .bar.life i.low{background:#e0703a}
+.lifebox.low .lifehead b{color:#d0502a}
+.meter{background:rgba(255,255,255,.85);border-radius:14px;padding:6px 12px 8px;box-shadow:0 2px 0 rgba(0,0,0,.15)}
+@media(max-width:560px){.lifebox .bar.life{width:110px}.lifehead b{font-size:20px}}
 .menu{position:fixed;inset:0;display:grid;place-items:center;background:rgba(30,25,20,.5);padding:24px}
 .menu .card h1{margin:0 0 4px;font-size:34px;line-height:1.1}
 .lvls{display:grid;gap:10px;margin:14px 0 16px}
@@ -95,18 +106,21 @@ body.ending .foot{visibility:hidden}
 <div id="game"></div>
 <div class="hud">
   <div class="left">
-    <div class="tag">ぬりぬりバター v8・<span id="lvName">ふつう</span></div>
-    <div class="lbl life-l">バター</div>
-    <div class="bar life"><i id="life"></i></div>
+    <div class="tag">ぬりぬりバター v9・<span id="lvName">ふつう</span></div>
+    <div class="lifebox">
+      <div class="lifehead"><i class="bicon"></i>バター のこり <b id="lifeSec">45</b><small>びょう</small></div>
+      <div class="bar life"><i id="life"></i></div>
+    </div>
   </div>
   <div class="clock">
+    <div class="lbl">タイム</div>
     <div class="time"><span id="time">0.00</span><small>びょう</small></div>
     <div class="best" id="best" hidden></div>
   </div>
   <div class="meter">
     <div class="lbl">ぬれた</div>
     <div class="pct"><span id="pct">0</span><small>%</small></div>
-    <div class="bar"><i id="bar"></i></div>
+    <div class="bar" hidden><i id="bar"></i></div>
   </div>
 </div>
 <div class="foot">
@@ -171,9 +185,9 @@ const TILT_DEG = 18;      // 端末を何度かたむけたら最大か（大き
 //   gravity:  バターの滑りやすさ（大きいほどよく滑る）
 //   friction: 止まりやすさ（大きいほどすぐ止まる）
 const LEVELS = {
-  easy:   {name:'かんたん',   time:120, brush:0.85, gravity:5.5, friction:2.0},
-  normal: {name:'ふつう',     time:80,  brush:0.72, gravity:6.5, friction:1.8},
-  hard:   {name:'むずかしい', time:50,  brush:0.60, gravity:8.0, friction:1.4},
+  easy:   {name:'かんたん',   time:70,  brush:0.85, gravity:5.5, friction:2.0},
+  normal: {name:'ふつう',     time:45,  brush:0.72, gravity:6.5, friction:1.8},
+  hard:   {name:'むずかしい', time:30,  brush:0.60, gravity:8.0, friction:1.4},
 };
 // ======================================================
 
@@ -457,9 +471,12 @@ if (!window.THREE) {
     barEl.style.width = shown + '%';
     if (p >= CLEAR_AT && !st.done) finish(true);
   }
+  const lifeSec = document.getElementById('lifeSec'), lifeBox = lifeEl.closest('.lifebox');
   function showLife() {
     lifeEl.style.width = (st.life*100).toFixed(1) + '%';
     lifeEl.classList.toggle('low', st.life < 0.25);
+    lifeBox.classList.toggle('low', st.life < 0.25);
+    lifeSec.textContent = Math.ceil(st.life*lv.time);
   }
 
   function reset() {
