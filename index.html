@@ -71,6 +71,18 @@ ol.rank .n{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 ol.rank .t{font-variant-numeric:tabular-nums;white-space:nowrap}
 .empty{color:#7a6a55;margin:0 0 16px}
 [hidden]{display:none!important}
+.foot{justify-content:flex-end}
+.hint{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(max(14px,env(safe-area-inset-bottom)) + 66px);pointer-events:none}
+.sheetbtns{display:grid;gap:10px}
+.sheetbtns button{width:100%}
+#sheet .card button:not(.ghost){background:#fff;border:3px solid #eadcc3}
+@media(max-width:700px){
+  .hud{grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"left meter" "clock clock";row-gap:2px}
+  .left{grid-area:left}.meter{grid-area:meter}.clock{grid-area:clock;margin-top:-6px}
+  .time{font-size:30px}
+  .best{max-width:none!important;font-size:11px!important;white-space:nowrap}
+  .meter{padding:4px 10px 6px}.pct{font-size:36px}
+}
 .lifebox{background:#fffaf0;border-radius:14px;padding:8px 12px 10px;box-shadow:0 2px 0 rgba(0,0,0,.15);margin-top:4px}
 .lifehead{display:flex;align-items:baseline;gap:4px;font-size:13px;font-weight:800;color:var(--ink);white-space:nowrap}
 .lifehead b{font-size:24px;line-height:1;font-variant-numeric:tabular-nums;margin-left:4px}
@@ -106,7 +118,7 @@ body.ending .foot{visibility:hidden}
 <div id="game"></div>
 <div class="hud">
   <div class="left">
-    <div class="tag">ぬりぬりバター v9・<span id="lvName">ふつう</span></div>
+    <div class="tag">ぬりぬりバター v10・<span id="lvName">ふつう</span></div>
     <div class="lifebox">
       <div class="lifehead"><i class="bicon"></i>バター のこり <b id="lifeSec">45</b><small>びょう</small></div>
       <div class="bar life"><i id="life"></i></div>
@@ -123,13 +135,23 @@ body.ending .foot{visibility:hidden}
     <div class="bar" hidden><i id="bar"></i></div>
   </div>
 </div>
+<div class="hint" id="hint">ゆびで かたむけてね</div>
 <div class="foot">
-  <div class="hint" id="hint">ゆびで かたむけてね</div>
   <div class="btns">
-    <button id="tiltBtn" type="button" hidden>かたむけて あそぶ</button>
-    <button id="lvBtn" type="button">レベル</button>
-    <button id="rankBtn" type="button">ランキング</button>
     <button id="reset" type="button">やりなおす</button>
+    <button id="menuBtn" type="button">メニュー</button>
+  </div>
+</div>
+<div class="win" id="sheet">
+  <div class="card">
+    <h2>メニュー</h2>
+    <p>ゲームは とまっているよ</p>
+    <div class="sheetbtns">
+      <button id="tiltBtn" type="button" hidden>かたむけて あそぶ</button>
+      <button id="lvBtn" type="button">レベルを えらぶ</button>
+      <button id="rankBtn" type="button">ランキング</button>
+      <button id="sheetClose" class="ghost" type="button">つづける</button>
+    </div>
   </div>
 </div>
 <div class="win" id="win">
@@ -481,7 +503,8 @@ if (!window.THREE) {
 
   function reset() {
     grid.fill(0); covered = 0;
-    Object.assign(st, {round: st.round + 1, x:0, z:0, vx:0, vz:0, lx:0, lz:0, life:1, time:0, started:false, done:false});
+    document.getElementById('hint').hidden = false;
+    Object.assign(st, {round: st.round + 1, paused:false, x:0, z:0, vx:0, vz:0, lx:0, lz:0, life:1, time:0, started:false, done:false});
     flashEl.hidden = true; document.body.classList.remove('ending');
     clearPaint(); stamp(0, 0); compose(); showPct(); showLife();
     timeEl.textContent = fmt(0);
@@ -549,6 +572,17 @@ if (!window.THREE) {
     sensor = {x: clamp((x - base0.x)/TILT_DEG), z: clamp((z - base0.z)/TILT_DEG), t: performance.now()};
   }
   if ('DeviceOrientationEvent' in window && matchMedia('(pointer:coarse)').matches) tiltBtn.hidden = false;
+
+  // メニュー（ひらいている間は いちじていし）
+  const sheetEl = document.getElementById('sheet');
+  document.getElementById('menuBtn').addEventListener('click', () => { st.paused = true; sheetEl.classList.add('on'); });
+  sheetEl.addEventListener('click', e => {
+    const b = e.target.closest('button');
+    if (!b) return;
+    sheetEl.classList.remove('on');
+    if (b.id === 'sheetClose' || b.id === 'tiltBtn') st.paused = false;
+  });
+  document.getElementById('closeBtn').addEventListener('click', () => { st.paused = false; });
   tiltBtn.addEventListener('click', async () => {
     try {
       if (typeof DeviceOrientationEvent.requestPermission === 'function') {
@@ -601,14 +635,14 @@ if (!window.THREE) {
     pan.rotation.z = -st.tx*MAX_TILT;
     pan.rotation.x = st.tz*MAX_TILT;
 
-    if (!st.done) {
+    if (!st.done && !st.paused) {
       st.vx += st.tx*lv.gravity*dt;
       st.vz += st.tz*lv.gravity*dt;
       const damp = Math.max(0, 1 - lv.friction*dt*(Math.hypot(st.tx, st.tz) < 0.08 ? 3 : 1));
       st.vx *= damp; st.vz *= damp;
       st.x += st.vx*dt; st.z += st.vz*dt;
 
-      if (!st.started && Math.hypot(st.tx, st.tz) > 0.12) st.started = true;
+      if (!st.started && Math.hypot(st.tx, st.tz) > 0.12) { st.started = true; document.getElementById('hint').hidden = true; }
       if (st.started) {
         st.time += raw;
         timeEl.textContent = fmt(st.time);
