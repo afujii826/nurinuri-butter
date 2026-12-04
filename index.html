@@ -71,6 +71,20 @@ ol.rank .n{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 ol.rank .t{font-variant-numeric:tabular-nums;white-space:nowrap}
 .empty{color:#7a6a55;margin:0 0 16px}
 [hidden]{display:none!important}
+.menu{position:fixed;inset:0;display:grid;place-items:center;background:rgba(30,25,20,.5);padding:24px}
+.menu .card h1{margin:0 0 4px;font-size:34px;line-height:1.1}
+.lvls{display:grid;gap:10px;margin:14px 0 16px}
+.lvls button{display:grid;gap:2px;min-height:72px;padding:10px 18px;border-radius:20px;text-align:left;background:#fff;border:3px solid #eadcc3;box-shadow:0 3px 0 rgba(0,0,0,.12)}
+.lvls button b{font-size:22px}
+.lvls button span{font-size:13px;font-weight:500;color:#6d5d48}
+.lvls button.easy{border-color:#9fd3a2}.lvls button.normal{border-color:#f2c94c}.lvls button.hard{border-color:#ee9a6b}
+.tabs{display:flex;gap:6px;justify-content:center;margin:0 0 12px;flex-wrap:wrap}
+.tabs button{min-height:40px;font-size:15px;padding:0 14px;background:#f1e7d3;box-shadow:none}
+.tabs button[aria-pressed=true]{background:var(--butter)}
+.flash{position:fixed;left:50%;bottom:max(24px,env(safe-area-inset-bottom));transform:translateX(-50%);font-size:clamp(26px,6vw,40px);font-weight:800;color:#2a2118;background:var(--butter);padding:10px 28px;border-radius:999px;box-shadow:0 6px 24px rgba(0,0,0,.25);white-space:nowrap;animation:pop .45s ease-out}
+.flash.lose{background:#fff}
+@keyframes pop{0%{transform:translateX(-50%) scale(.6);opacity:0}100%{transform:translateX(-50%) scale(1);opacity:1}}
+body.ending .foot{visibility:hidden}
 @media(max-width:560px){.tag{display:none}.bar.life{width:96px}.best{font-size:11px;max-width:150px}.hud{gap:6px;padding:10px 12px}}
 .load{position:fixed;inset:0;display:grid;place-items:center;font-weight:800;color:var(--ink)}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
@@ -81,7 +95,7 @@ ol.rank .t{font-variant-numeric:tabular-nums;white-space:nowrap}
 <div id="game"></div>
 <div class="hud">
   <div class="left">
-    <div class="tag">ぬりぬりバター v6</div>
+    <div class="tag">ぬりぬりバター v8・<span id="lvName">ふつう</span></div>
     <div class="lbl life-l">バター</div>
     <div class="bar life"><i id="life"></i></div>
   </div>
@@ -99,6 +113,7 @@ ol.rank .t{font-variant-numeric:tabular-nums;white-space:nowrap}
   <div class="hint" id="hint">ゆびで かたむけてね</div>
   <div class="btns">
     <button id="tiltBtn" type="button" hidden>かたむけて あそぶ</button>
+    <button id="lvBtn" type="button">レベル</button>
     <button id="rankBtn" type="button">ランキング</button>
     <button id="reset" type="button">やりなおす</button>
   </div>
@@ -115,14 +130,25 @@ ol.rank .t{font-variant-numeric:tabular-nums;white-space:nowrap}
       <div class="chips" id="chips"></div>
       <button type="submit">きろくする</button>
     </form>
+    <div class="tabs" id="rankTabs" hidden></div>
     <div id="rankArea" hidden>
       <ol class="rank" id="rankList"></ol>
       <p class="empty" id="rankEmpty" hidden>まだ きろくが ないよ</p>
     </div>
     <div class="row">
       <button id="again" type="button">もういっかい</button>
+      <button id="lvAgain" class="ghost" type="button">レベルを かえる</button>
       <button id="closeBtn" class="ghost" type="button" hidden>とじる</button>
     </div>
+  </div>
+</div>
+<div class="flash" id="flash" hidden></div>
+<div class="menu" id="menu">
+  <div class="card">
+    <h1>ぬりぬりバター</h1>
+    <p>レベルを えらんでね</p>
+    <div class="lvls" id="lvls"></div>
+    <p class="empty">フライパンを かたむけて、バターで ぜんぶ ぬろう！</p>
   </div>
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
@@ -131,15 +157,24 @@ ol.rank .t{font-variant-numeric:tabular-nums;white-space:nowrap}
 // ===== ここの数字を変えると、ゲームの難しさが変わる =====
 const R = 3;              // フライパンの半径
 const MAX_TILT = 0.30;    // 最大の傾き（ラジアン）
-const GRAVITY = 6.5;      // バターの滑りやすさ（大きいほどよく滑る）
-const FRICTION = 1.8;     // 止まりやすさ（大きいほどすぐ止まる）
 const BOUNCE = 1.1;       // ふちで跳ね返る強さ（1で跳ね返らない）
-const BRUSH = 0.72;       // バターが塗る幅（大きいほど簡単）
 const BUTTER_HALF = 0.35; // バターの半分の大きさ
-const BUTTER_TIME = 90;   // バターがなくなるまでの秒数
+const MIN_SIZE = 0;       // 時間切れのときのバターの大きさ（はじめを1として。0でちょうど なくなる）
 const CLEAR_AT = 100;     // 何％ぬれたらクリアか
+const CLEAR_WAIT = 2;     // ぬり終わってから、クリア画面が出るまでの秒数
 const RANK_SIZE = 10;     // ランキングに のこる人数
 const TILT_DEG = 18;      // 端末を何度かたむけたら最大か（大きいほどゆっくり）
+
+// レベルごとの設定
+//   time:     バターがなくなるまでの秒数
+//   brush:    はじめの バターが塗る幅（バターが小さくなると、幅もせまくなる）
+//   gravity:  バターの滑りやすさ（大きいほどよく滑る）
+//   friction: 止まりやすさ（大きいほどすぐ止まる）
+const LEVELS = {
+  easy:   {name:'かんたん',   time:120, brush:0.85, gravity:5.5, friction:2.0},
+  normal: {name:'ふつう',     time:80,  brush:0.72, gravity:6.5, friction:1.8},
+  hard:   {name:'むずかしい', time:50,  brush:0.60, gravity:8.0, friction:1.4},
+};
 // ======================================================
 
 const host = document.getElementById('game');
@@ -253,7 +288,9 @@ if (!window.THREE) {
     if (Math.hypot(x, z) <= R - cell*0.5) { inside[j*N + i] = 1; total++; }
   }
 
-  const st = {x:0, z:0, vx:0, vz:0, lx:0, lz:0, tx:0, tz:0, gx:0, gz:0, life:1, time:0, started:false, done:false};
+  let lvKey = 'normal', lv = LEVELS.normal;
+  const sizeNow = () => MIN_SIZE + (1 - MIN_SIZE)*st.life;
+  const st = {round:0, x:0, z:0, vx:0, vz:0, lx:0, lz:0, tx:0, tz:0, gx:0, gz:0, life:1, time:0, started:false, done:false};
 
   // 絵：フライパンの地 ＋ 塗れたマス（同じ色でベタ塗り）
   const mk = () => { const c = document.createElement('canvas'); c.width = c.height = S; return c; };
@@ -283,6 +320,7 @@ if (!window.THREE) {
   }
 
   function stamp(x, z) {
+    const BRUSH = lv.brush*sizeNow();   // バターが小さいほど、塗れる幅もせまい
     // 見た目：ふちの滑らかな丸をベタ塗り
     lg.beginPath(); lg.arc((x/R + 1)/2*S, (z/R + 1)/2*S, BRUSH/R/2*S, 0, Math.PI*2); lg.fill();
     dirty = true;
@@ -311,21 +349,24 @@ if (!window.THREE) {
   const esc = v => String(v).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
   // ランキングは この端末の中に保存する
-  const KEY = 'nurinuri-rank-v1', NAMEKEY = 'nurinuri-name-v1';
+  const NAMEKEY = 'nurinuri-name-v1';
+  const keyOf = k => 'nurinuri-rank-v2-' + k;
   function load(k, d) { try { const v = JSON.parse(localStorage.getItem(k)); return v ?? d; } catch (e) { return d; } }
   function save(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
-  let ranks = load(KEY, []);
-  if (!Array.isArray(ranks)) ranks = [];
+  function loadRanks(k) { const r = load(keyOf(k), []); return Array.isArray(r) ? r : []; }
+  // 前の版の記録は「ふつう」に引きつぐ
+  { const old = load('nurinuri-rank-v1', null); if (Array.isArray(old) && old.length && !loadRanks('normal').length) save(keyOf('normal'), old); }
+  let ranks = loadRanks(lvKey);
   let lastTime = 0, savedId = null;
 
   function showBest() {
     if (ranks.length) { bestEl.textContent = 'いちばん ' + fmt(ranks[0].t) + 'びょう（' + ranks[0].n + '）'; bestEl.hidden = false; }
     else bestEl.hidden = true;
   }
-  function drawRanks() {
-    rankList.innerHTML = ranks.map((r, i) =>
+  function drawRanks(list = ranks) {
+    rankList.innerHTML = list.map((r, i) =>
       `<li class="${r.id === savedId ? 'me' : ''}"><span>${i + 1}い</span><span class="n">${esc(r.n)}</span><span class="t">${fmt(r.t)}びょう</span></li>`).join('');
-    rankEmpty.hidden = ranks.length > 0;
+    rankEmpty.hidden = list.length > 0;
     rankArea.hidden = false;
   }
   function placeOf(t) {
@@ -347,17 +388,31 @@ if (!window.THREE) {
     ranks.push({id: savedId, n, t: lastTime});
     ranks.sort((a, b) => a.t - b.t);
     ranks = ranks.slice(0, RANK_SIZE);
-    save(KEY, ranks); save(NAMEKEY, n);
+    save(keyOf(lvKey), ranks); save(NAMEKEY, n);
     nameForm.hidden = true;
     rankIn.textContent = ranks.some(r => r.id === savedId) ? 'きろく したよ！' : '';
     drawRanks(); showBest();
   });
 
+  const flashEl = document.getElementById('flash'), rankTabs = document.getElementById('rankTabs'), lvAgain = document.getElementById('lvAgain');
   function openCard() { winEl.classList.add('on'); }
   function finish(ok) {
+    if (st.done) return;
     st.done = true;
-    lastTime = st.time; savedId = null;
-    rankArea.hidden = true; closeBtn.hidden = true; againBtn.hidden = false;
+    lastTime = st.time;
+    const round = st.round;
+    // まず ぬり終わった フライパンを見せる
+    flashEl.textContent = ok ? 'ぜんぶ ぬれた！' : 'バターが なくなった…';
+    flashEl.classList.toggle('lose', !ok);
+    flashEl.hidden = false;
+    document.body.classList.add('ending');
+    setTimeout(() => { if (st.round === round) showEnd(ok); }, CLEAR_WAIT*1000);
+  }
+  function showEnd(ok) {
+    flashEl.hidden = true;
+    document.body.classList.remove('ending');
+    savedId = null;
+    rankArea.hidden = true; rankTabs.hidden = true; closeBtn.hidden = true; againBtn.hidden = false; lvAgain.hidden = false;
     if (ok) {
       endT.textContent = 'ぜんぶ ぬれた！';
       endTime.innerHTML = fmt(lastTime) + '<small>びょう</small>';
@@ -377,15 +432,22 @@ if (!window.THREE) {
     }
     openCard();
   }
-  function showRanking() {
+  function showRanking(k = lvKey) {
     endT.textContent = 'ランキング';
     endTime.hidden = true; endP.textContent = 'はやく ぜんぶ ぬれた じゅん';
     rankIn.hidden = true; nameForm.hidden = true;
-    savedId = null; drawRanks();
-    againBtn.hidden = true; closeBtn.hidden = false;
+    rankTabs.innerHTML = Object.keys(LEVELS).map(key =>
+      `<button type="button" data-k="${key}" aria-pressed="${key === k}">${LEVELS[key].name}</button>`).join('');
+    rankTabs.hidden = false;
+    savedId = null; drawRanks(loadRanks(k));
+    againBtn.hidden = true; lvAgain.hidden = true; closeBtn.hidden = false;
     openCard();
   }
-  document.getElementById('rankBtn').addEventListener('click', showRanking);
+  rankTabs.addEventListener('click', e => {
+    const b = e.target.closest('button[data-k]');
+    if (b) showRanking(b.dataset.k);
+  });
+  document.getElementById('rankBtn').addEventListener('click', () => showRanking());
   closeBtn.addEventListener('click', () => winEl.classList.remove('on'));
 
   function showPct() {
@@ -402,18 +464,44 @@ if (!window.THREE) {
 
   function reset() {
     grid.fill(0); covered = 0;
-    Object.assign(st, {x:0, z:0, vx:0, vz:0, lx:0, lz:0, life:1, time:0, started:false, done:false});
+    Object.assign(st, {round: st.round + 1, x:0, z:0, vx:0, vz:0, lx:0, lz:0, life:1, time:0, started:false, done:false});
+    flashEl.hidden = true; document.body.classList.remove('ending');
     clearPaint(); stamp(0, 0); compose(); showPct(); showLife();
     timeEl.textContent = fmt(0);
     winEl.classList.remove('on');
   }
+  // レベルをえらぶ画面
+  const menuEl = document.getElementById('menu'), lvlsEl = document.getElementById('lvls');
+  lvlsEl.innerHTML = Object.entries(LEVELS).map(([k, L]) =>
+    `<button type="button" class="${k}" data-k="${k}"><b>${L.name}</b><span>バター ${L.time}びょう</span></button>`).join('');
+  function openMenu() {
+    st.round++; st.done = true;
+    flashEl.hidden = true; document.body.classList.remove('ending');
+    winEl.classList.remove('on');
+    menuEl.hidden = false;
+  }
+  lvlsEl.addEventListener('click', e => {
+    const b = e.target.closest('button[data-k]');
+    if (!b) return;
+    lvKey = b.dataset.k; lv = LEVELS[lvKey];
+    try { localStorage.setItem('nurinuri-level', lvKey); } catch (err) {}
+    document.getElementById('lvName').textContent = lv.name;
+    ranks = loadRanks(lvKey); showBest();
+    menuEl.hidden = true;
+    reset();
+  });
+  document.getElementById('lvBtn').addEventListener('click', openMenu);
+  lvAgain.addEventListener('click', openMenu);
+  { let saved = null; try { saved = localStorage.getItem('nurinuri-level'); } catch (err) {}
+    if (saved && LEVELS[saved]) { lvKey = saved; lv = LEVELS[saved]; ranks = loadRanks(lvKey); }
+    document.getElementById('lvName').textContent = lv.name; }
   showBest();
 
   // 操作：ドラッグ
   let drag = null;
   const clamp = v => Math.max(-1, Math.min(1, v));
   addEventListener('pointerdown', e => {
-    if (e.target.closest('button,.card,input')) return;
+    if (e.target.closest('button,.card,input,.menu')) return;
     drag = {x:e.clientX, y:e.clientY, id:e.pointerId};
   });
   addEventListener('pointermove', e => {
@@ -488,7 +576,8 @@ if (!window.THREE) {
     let kx = (keys.ArrowRight ? 1 : 0) - (keys.ArrowLeft ? 1 : 0);
     let kz = (keys.ArrowDown ? 1 : 0) - (keys.ArrowUp ? 1 : 0);
     const useSensor = sensor && !drag && !kx && !kz;
-    const goalX = drag ? st.gx : useSensor ? sensor.x : kx, goalZ = drag ? st.gz : useSensor ? sensor.z : kz;
+    let goalX = drag ? st.gx : useSensor ? sensor.x : kx, goalZ = drag ? st.gz : useSensor ? sensor.z : kz;
+    if (st.done) { goalX = 0; goalZ = 0; }   // おわったら フライパンを まっすぐにして見せる
     const f = Math.min(1, dt*10);
     st.tx += (goalX - st.tx)*f;
     st.tz += (goalZ - st.tz)*f;
@@ -496,9 +585,9 @@ if (!window.THREE) {
     pan.rotation.x = st.tz*MAX_TILT;
 
     if (!st.done) {
-      st.vx += st.tx*GRAVITY*dt;
-      st.vz += st.tz*GRAVITY*dt;
-      const damp = Math.max(0, 1 - FRICTION*dt*(Math.hypot(st.tx, st.tz) < 0.08 ? 3 : 1));
+      st.vx += st.tx*lv.gravity*dt;
+      st.vz += st.tz*lv.gravity*dt;
+      const damp = Math.max(0, 1 - lv.friction*dt*(Math.hypot(st.tx, st.tz) < 0.08 ? 3 : 1));
       st.vx *= damp; st.vz *= damp;
       st.x += st.vx*dt; st.z += st.vz*dt;
 
@@ -506,11 +595,11 @@ if (!window.THREE) {
       if (st.started) {
         st.time += raw;
         timeEl.textContent = fmt(st.time);
-        st.life = Math.max(0, st.life - raw/BUTTER_TIME);
+        st.life = Math.max(0, st.life - raw/lv.time);
         showLife();
         if (st.life <= 0) finish(false);
       }
-      const bs = 0.35 + 0.65*st.life;
+      const bs = sizeNow();
       const maxD = R - BUTTER_HALF*bs - 0.04, d = Math.hypot(st.x, st.z);
       if (d > maxD) {
         const nx = st.x/d, nz = st.z/d;
@@ -528,8 +617,9 @@ if (!window.THREE) {
       }
     }
 
-    const bsz = 0.35 + 0.65*st.life;
-    butter.scale.set(bsz, 0.5 + 0.5*bsz, bsz);
+    const bsz = sizeNow();
+    const sc = Math.max(0.001, bsz);   // のこり時間に比例して、たて・よこ・高さを同じ割合で小さく
+    butter.scale.set(sc, sc, sc);
     butter.visible = st.life > 0;
     butter.position.set(st.x, 0.004, st.z);
     if (dirty) compose();
@@ -539,6 +629,7 @@ if (!window.THREE) {
   }
 
   reset();
+  openMenu();
   requestAnimationFrame(tick);
 }
 }
